@@ -156,7 +156,8 @@ async function listPublicEvents({ page = 1, limit = 12, category, eventType, cit
   const hiddenOrganizations = await undiscoverableOrganizationIds();
   if (hiddenOrganizations.length) filter.organization = { $nin: hiddenOrganizations };
 
-  const sortOption = sort === 'newest' ? { createdAt: -1 } : { startDate: 1 };
+  const SORTS = { upcoming: { startDate: 1 }, newest: { createdAt: -1 }, popular: { registrationCount: -1, startDate: 1 } };
+  const sortOption = SORTS[sort] || SORTS.upcoming;
   const skip = (page - 1) * limit;
 
   const [events, total] = await Promise.all([
