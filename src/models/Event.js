@@ -105,6 +105,8 @@ eventSchema.index({ organization: 1, slug: 1 }, { unique: true });
 eventSchema.index({ status: 1, visibility: 1, startDate: 1 });
 eventSchema.index({ category: 1, status: 1 });
 
+eventSchema.index({ status: 1, visibility: 1, registrationCount: -1, startDate: 1 });
+
 eventSchema.pre('validate', function validateDates(next) {
   if (this.startDate && this.endDate && this.endDate < this.startDate) {
     return next(new Error('End date must be after start date'));
