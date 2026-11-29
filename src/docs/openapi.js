@@ -99,6 +99,7 @@ const eventProps = {
   visibility: str({ enum: VISIBILITY }),
   registrationDeadline: { ...dateTime, nullable: true },
   status: str({ enum: EVENT_STATUS }),
+  registrationCount: { type: 'integer', description: 'People currently holding a place (confirmed or waiting to pay). Waiting-list entries do not count. Used by sort=popular.' },
   createdBy: objectId,
   createdAt: dateTime,
   updatedAt: dateTime,
@@ -218,6 +219,8 @@ const schemas = {
     remaining: { type: 'integer' },
     soldOut: { type: 'boolean' },
     onSale: { type: 'boolean', description: 'Inside its sales window and not sold out.' },
+    waitlistOpen: { type: 'boolean', description: 'Sold out, free, still on sale and the event is open for registration: people can join the waiting list (POST /registrations with joinWaitlist: true).' },
+    waitlistCount: { type: 'integer', description: 'How many people are waiting for this ticket type.' },
     salesStart: { ...dateTime, nullable: true },
     salesEnd: { ...dateTime, nullable: true },
     purchaseLimit: { type: 'integer' },
@@ -230,6 +233,7 @@ const schemas = {
     quantity: { type: 'integer' },
     status: str({ enum: ['pending_payment', 'confirmed', 'cancelled', 'waitlisted'] }),
     amountDue: { type: 'number' },
+    waitlistPosition: { type: 'integer', description: 'Only on waiting registrations in GET /registrations/me: 1 = next in line.' },
     cancelledAt: { ...dateTime, nullable: true },
     createdAt: dateTime,
   }),
@@ -833,7 +837,7 @@ const paths = {
         query('eventType', str({ enum: EVENT_TYPES })),
         query('city', str()),
         query('search', str(), 'Matches event name.'),
-        query('sort', str({ enum: ['upcoming', 'newest'], default: 'upcoming' })),
+        query('sort', str({ enum: ['upcoming', 'newest', 'popular'], default: 'upcoming' }), 'popular = most people registered first, then soonest.'),
       ],
       response: ok('Events', { events: arrayOf(ref('PublicEvent')), pagination: ref('Pagination') }), errors: [400],
     }),
@@ -861,7 +865,7 @@ const paths = {
   '/events/{orgSlug}/{eventSlug}/ticket-types': {
     get: op({
       tag: 'Public Events', summary: 'Tickets on sale, with live availability', auth: false,
-      description: 'Active ticket types only. Use the returned ids with POST /registrations.',
+      description: 'Active ticket types only. Use the returned ids with POST /registrations. When `waitlistOpen` is true the ticket is sold out but people can join the waiting list.',
       params: orgSlugEventSlug,
       response: ok('Ticket types', { ticketTypes: arrayOf(ref('PublicTicketType')) }), errors: [404],
     }),
@@ -881,14 +885,15 @@ const paths = {
     post: op({
       tag: 'Registrations', summary: 'Register for an event',
       description:
-        'Inventory is decremented atomically inside a transaction, so tickets can never be oversold under concurrent requests. Free ticket types confirm immediately and return a ticket and QR code. Paid ticket types create a `pending_payment` registration; payment processing is not implemented yet.',
-      requestBody: body(obj({ eventId: objectId, ticketTypeId: objectId }, ['eventId', 'ticketTypeId'])),
+        'Inventory is decremented atomically inside a transaction, so tickets can never be oversold under concurrent requests. Free ticket types confirm immediately and return a ticket and QR code.  Paid ticket types create a `pending_payment` registration; payment processing is not implemented yet. If a FREE ticket type is sold out, send `joinWaitlist: true` to join its waiting list: you get 201 with `status: "waitlisted"` and `waitlistPosition`, and no ticket yet. When a place opens (a cancellation, or the organizer adds capacity) the person at the front is confirmed automatically, gets a ticket and is notified. Without the flag a sold-out ticket answers 409 with `details.canJoinWaitlist`. Paid ticket types have no waiting list.',
+        requestBody: body(obj({ eventId: objectId, ticketTypeId: objectId, joinWaitlist: { type: 'boolean', default: false, description: 'When the ticket is sold out, true puts you on the waiting list instead of answering 409.' } }, ['eventId', 'ticketTypeId'])),
       status: 201,
       response: ok('Registered', {
         registration: ref('Registration'),
         ticket: { ...ref('Ticket'), nullable: true },
         qrCode: str({ description: 'PNG data URL. Null when no ticket was issued.' }),
         token: str({ description: 'Scan token (also embedded in the QR code).' }),
+        waitlistPosition: { type: 'integer', description: 'Only when you were put on the waiting list: 1 = next in line.' },
       }),
       errors: [400, 404, 409],
     }),
@@ -896,6 +901,7 @@ const paths = {
   '/registrations/me': {
     get: op({
       tag: 'Registrations', summary: 'My registrations (event history)',
+      description: 'Registrations you are waiting on carry `waitlistPosition` (1 = next in line).',
       response: ok('Registrations', { registrations: arrayOf(ref('Registration')) }),
     }),
   },
@@ -908,7 +914,7 @@ const paths = {
   },
   '/registrations/{registrationId}/cancel': {
     post: op({
-      tag: 'Registrations', summary: 'Cancel my registration (releases the inventory)',
+      tag: 'Registrations', summary: 'Cancel my registration (the place goes to the next person waiting, if any)',
       params: [param('registrationId')], response: ok('Cancelled'), errors: [400, 404],
     }),
   },
