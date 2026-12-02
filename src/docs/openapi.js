@@ -12,7 +12,7 @@ const EVENT_STATUS = ['draft', 'published', 'registration_closed', 'ongoing', 'c
 const STAFF_PERMISSIONS = [
   'check_in', 'view_attendees', 'manage_schedule', 'send_announcements', 'manage_questions', 'view_analytics',
 ];
-const SESSION_TYPES = ['keynote', 'workshop', 'session', 'panel', 'break'];
+// const SESSION_TYPES = ['keynote', 'workshop', 'session', 'panel', 'break'];
 
 // ---------- small builders ----------
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
